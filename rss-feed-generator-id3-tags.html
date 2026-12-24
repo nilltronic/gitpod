@@ -72,6 +72,24 @@
     box-shadow: 0 0 0 3px rgba(9, 105, 218, 0.15);
   }
   textarea { resize: vertical; min-height: 64px; }
+  #coverPreviewBox {
+    display: none;
+    align-items: center;
+    gap: 1rem;
+    margin-top: 1rem;
+    padding: 0.75rem;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  #coverPreviewImg {
+    width: 72px;
+    height: 72px;
+    object-fit: cover;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: #fff;
+  }
   #dropzone {
     border: 2px dashed var(--primary);
     border-radius: 8px;
@@ -107,7 +125,7 @@
   .controls button.del { color: var(--danger); }
   .item-fields { flex: 1; display: grid; gap: 0.65rem; }
   .row-2 { display: grid; grid-template-columns: 2fr 1fr; gap: 0.75rem; }
-  .meta { font-size: 0.8rem; color: var(--muted); display: flex; gap: 1rem; flex-wrap: wrap; }
+  .meta { font-size: 0.8rem; color: var(--muted); display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; }
   .badge {
     background: #dafbe1;
     color: #116329;
@@ -146,7 +164,7 @@
 <header>
   <div>
     <h1>GitHub Podcast RSS Feed Generator</h1>
-    <p class="subtitle">Drop MP3s to read ID3 tags, calculate file sizes, and build a valid <code>feed.xml</code>.</p>
+    <p class="subtitle">Drop MP3s to read ID3 tags, extract cover art, calculate file sizes, and build a valid <code>feed.xml</code>.</p>
   </div>
   <div>
     <button class="btn-secondary" id="importBtn">Load Existing feed.xml</button>
@@ -190,7 +208,7 @@
         <option value="Music">Music</option>
         <option value="News">News</option>
         <option value="Science">Science</option>
-        <option value="Society & Culture">Society & Culture</option>
+        <option value="Society &amp; Culture">Society &amp; Culture</option>
         <option value="Technology">Technology</option>
       </select>
     </div>
@@ -207,11 +225,19 @@
     <label>Podcast Description</label>
     <textarea id="podDesc" placeholder="Describe what your podcast is about..."></textarea>
   </div>
+  <div id="coverPreviewBox">
+    <img id="coverPreviewImg" alt="Extracted Cover Art">
+    <div style="flex:1">
+      <div style="font-weight:600; font-size:0.9rem;">Embedded Cover Art Extracted</div>
+      <div class="hint" id="coverDimensions">Ready to download and upload to your GitHub root folder.</div>
+    </div>
+    <button class="btn-secondary" id="downloadCoverBtn">Download Cover Art</button>
+  </div>
 </div>
 
 <div id="dropzone" class="card">
-  <strong>2. Drag & Drop MP3 Files Here</strong>
-  <span>Automatically reads ID3 Title, Artist, Comments, Duration, and Byte Size.</span>
+  <strong>2. Drag &amp; Drop MP3 Files Here</strong>
+  <span>Automatically reads ID3 Title, Artist, Comments, Embedded Cover Art, Duration, and Byte Size.</span>
   <input type="file" id="fileInput" multiple accept="audio/mpeg,.mp3" style="display:none">
 </div>
 
@@ -224,6 +250,9 @@
 
 <script>
   let episodes = [];
+  let extractedCoverBlob = null;
+  let extractedCoverUrl = null;
+
   const dropzone = document.getElementById('dropzone');
   const fileInput = document.getElementById('fileInput');
   const xmlInput = document.getElementById('xmlInput');
@@ -231,6 +260,16 @@
   document.getElementById('startDate').valueAsDate = new Date();
   document.getElementById('importBtn').onclick = () => xmlInput.click();
   document.getElementById('downloadBtn').onclick = downloadXML;
+  document.getElementById('downloadCoverBtn').onclick = downloadCoverArt;
+
+  function downloadCoverArt() {
+    if (!extractedCoverBlob) return;
+    const filename = document.getElementById('coverImg').value.trim() || 'cover.jpg';
+    const a = document.createElement('a');
+    a.href = extractedCoverUrl;
+    a.download = filename;
+    a.click();
+  }
 
   xmlInput.onchange = (e) => {
     const file = e.target.files[0];
@@ -261,36 +300,32 @@
     const link = getTag(channel, 'link');
     const desc = getTag(channel, 'description');
     const lang = getTag(channel, 'language');
-    const author = getTag(channel, 'itunes:author');
-
-    if (title) document.getElementById('podTitle').value = title;
-    if (link) document.getElementById('baseUrl').value = link.endsWith('/') ? link : link + '/';
-    if (desc) document.getElementById('podDesc').value = desc;
-    if (lang) document.getElementById('podLang').value = lang;
-    if (author) document.getElementById('podAuthor').value = author;
-
-    const catEl = channel.getElementsByTagName('itunes:category')[0];
-    if (catEl && catEl.getAttribute('text')) {
-      const catSel = document.getElementById('podCategory');
-      const catVal = catEl.getAttribute('text');
-      for (let opt of catSel.options) {
-        if (opt.value === catVal) catSel.value = catVal;
-      }
-    }
-
-    const itunesImg = channel.getElementsByTagName('itunes:image')[0];
-    if (itunesImg && itunesImg.getAttribute('href')) {
-      const href = itunesImg.getAttribute('href');
-      const parts = href.split('/');
-      const imgName = parts[parts.length - 1];
-      if (imgName) document.getElementById('coverImg').value = decodeURI(imgName);
-    }
-
-    const items = Array.from(channel.querySelectorAll('item'));
-    if (items.length > 0) {
-      const firstPub = getTag(items[0], 'pubDate');
-      if (firstPub) {
-        const parsedDate = new Date(firstPub);
+const author = getTag(channel, 'itunes:author');
+if (title) document.getElementById('podTitle').value = title;
+if (link) document.getElementById('baseUrl').value = link.endsWith('/') ? link : link + '/';
+if (desc) document.getElementById('podDesc').value = desc;
+if (lang) document.getElementById('podLang').value = lang;
+if (author) document.getElementById('podAuthor').value = author;
+const catEl = channel.getElementsByTagName('itunes:category')[0];
+if (catEl && catEl.getAttribute('text')) {
+const catSel = document.getElementById('podCategory');
+const catVal = catEl.getAttribute('text');
+for (let opt of catSel.options) {
+if (opt.value === catVal) catSel.value = catVal;
+}
+}
+const itunesImg = channel.getElementsByTagName('itunes:image')[0];
+if (itunesImg && itunesImg.getAttribute('href')) {
+const href = itunesImg.getAttribute('href');
+const parts = href.split('/');
+const imgName = parts[parts.length - 1];
+if (imgName) document.getElementById('coverImg').value = decodeURI(imgName);
+}
+const items = Array.from(channel.querySelectorAll('item'));
+if (items.length > 0) {
+const firstPub = getTag(items[0], 'pubDate');
+if (firstPub) {
+const parsedDate = new Date(firstPub);
 if (!isNaN(parsedDate)) {
 document.getElementById('startDate').value = parsedDate.toISOString().split('T')[0];
 }
@@ -315,7 +350,8 @@ size: size,
 duration: getTag(item, 'itunes:duration'),
 title: getTag(item, 'title') || fileName,
 description: getTag(item, 'description'),
-id3Found: false
+id3Found: false,
+hasArt: false
 };
 });
 }
@@ -341,7 +377,8 @@ size: file.size,
 duration: '',
 title: cleanTitle,
 description: 'Episode notes for ' + cleanTitle + '.',
-id3Found: false
+id3Found: false,
+hasArt: false
 };
 episodes.push(epObj);
 extractDuration(file, epObj);
@@ -365,7 +402,8 @@ return '';
 }
 }
 function extractID3Tags(file, epObj) {
-const headerSlice = file.slice(0, 262144);
+// Read up to 4 MB to capture high-resolution embedded APIC album artwork
+const headerSlice = file.slice(0, 4194304);
 const reader = new FileReader();
 reader.onload = (e) => {
 const buf = new Uint8Array(e.target.result);
@@ -374,10 +412,11 @@ let foundArtist = '';
 let foundComment = '';
 if (buf.length > 10 && buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) {
 const version = buf[3];
+const flags = buf[5];
 const tagSize = ((buf[6] & 0x7f) << 21) | ((buf[7] & 0x7f) << 14) | ((buf[8] & 0x7f) << 7) | (buf[9] & 0x7f);
 const limit = Math.min(buf.length, tagSize + 10);
 let pos = 10;
-if ((buf[5] & 0x40) !== 0 && pos + 4 <= limit) {
+if ((flags & 0x40) !== 0 && pos + 4 <= limit) {
 const extSize = (buf[pos] << 24) | (buf[pos + 1] << 16) | (buf[pos + 2] << 8) | buf[pos + 3];
 pos += extSize;
 }
@@ -412,6 +451,48 @@ textStart += 1;
 }
 if (textStart < payload.length) {
 foundComment = decodeID3Text(payload.slice(textStart), encoding);
+}
+} else if (frameId === 'APIC' && payload.length > 4) {
+let idx = 1;
+let mime = '';
+while (idx < payload.length && payload[idx] !== 0) {
+mime += String.fromCharCode(payload[idx]);
+idx++;
+}
+idx++; // skip null terminator after MIME type
+idx++; // skip picture type byte
+// skip description string (terminated by 0x00 or 0x00 0x00)
+if (encoding === 1 || encoding === 2) {
+while (idx + 1 < payload.length && !(payload[idx] === 0 && payload[idx + 1] === 0)) {
+idx += 2;
+}
+idx += 2;
+} else {
+while (idx < payload.length && payload[idx] !== 0) {
+idx += 1;
+}
+idx += 1;
+}
+if (idx < payload.length) {
+const imgBytes = payload.slice(idx);
+const cleanMime = mime.toLowerCase().includes('png') ? 'image/png' : 'image/jpeg';
+epObj.hasArt = true;
+if (!extractedCoverBlob) {
+extractedCoverBlob = new Blob([imgBytes], { type: cleanMime });
+extractedCoverUrl = URL.createObjectURL(extractedCoverBlob);
+const ext = cleanMime === 'image/png' ? 'png' : 'jpg';
+const coverInput = document.getElementById('coverImg');
+if (!coverInput.value || coverInput.value === 'cover.jpg') {
+coverInput.value = 'cover.' + ext;
+}
+const previewImg = document.getElementById('coverPreviewImg');
+previewImg.src = extractedCoverUrl;
+previewImg.onload = () => {
+document.getElementById('coverDimensions').textContent =
+previewImg.naturalWidth + ' x ' + previewImg.naturalHeight + ' px (' + cleanMime + ') — ready to download.';
+};
+document.getElementById('coverPreviewBox').style.display = 'flex';
+}
 }
 }
 pos += 10 + frameSize;
@@ -551,6 +632,12 @@ badge.className = 'badge';
 badge.textContent = 'ID3 Tags Loaded';
 meta.appendChild(badge);
 }
+if (ep.hasArt) {
+const artBadge = document.createElement('span');
+artBadge.className = 'badge';
+artBadge.textContent = 'Cover Art Found';
+meta.appendChild(artBadge);
+}
 fields.append(row2, descWrap, meta);
 card.append(controls, fields);
 list.appendChild(card);
@@ -631,5 +718,4 @@ a.href = URL.createObjectURL(blob);
 a.download = 'feed.xml';
 a.click();
 }
-
 </main><script>document.addEventListener("click",function(e){var d=document.querySelector(".nv-m[open]");if(d&&!d.contains(e.target))d.open=false});document.addEventListener("keydown",function(e){if(e.key==="Escape"){var d=document.querySelector(".nv-m[open]");if(d){d.open=false;d.querySelector("summary").focus()}}});</script></body></html>
