@@ -167,7 +167,7 @@
     <p class="subtitle">Drop MP3s to read ID3 tags, extract cover art, calculate file sizes, and build a valid <code>feed.xml</code>.</p>
   </div>
   <div>
-    <button class="btn-secondary" id="importBtn">Load Existing feed.xml</button>
+    <button type="button" class="btn-secondary" id="importBtn">Load Existing feed.xml</button>
     <input type="file" id="xmlInput" accept=".xml,text/xml,application/xml" style="display:none">
   </div>
 </header>
@@ -185,7 +185,7 @@
     </div>
     <div>
       <label>GitHub Pages Base URL <span class="hint">(with trailing slash)</span></label>
-      <input type="text" id="baseUrl" placeholder="https://github.io">
+      <input type="text" id="baseUrl" placeholder="https://username.github.io/my-podcast/">
     </div>
     <div>
       <label>MP3 Folder Path <span class="hint">(leave blank if in root)</span></label>
@@ -231,7 +231,7 @@
       <div style="font-weight:600; font-size:0.9rem;">Embedded Cover Art Extracted</div>
       <div class="hint" id="coverDimensions">Ready to download and upload to your GitHub root folder.</div>
     </div>
-    <button class="btn-secondary" id="downloadCoverBtn">Download Cover Art</button>
+    <button type="button" class="btn-secondary" id="downloadCoverBtn">Download Cover Art</button>
   </div>
 </div>
 
@@ -245,7 +245,7 @@
 
 <div class="card actions" id="exportBar" style="display:none">
   <span class="meta" id="countLabel">0 episodes ready</span>
-  <button class="btn-primary" id="downloadBtn">3. Download feed.xml</button>
+  <button type="button" class="btn-primary" id="downloadBtn">3. Download feed.xml</button>
 </div>
 
 <script>
@@ -258,9 +258,11 @@
   const xmlInput = document.getElementById('xmlInput');
 
   document.getElementById('startDate').valueAsDate = new Date();
-  document.getElementById('importBtn').onclick = () => xmlInput.click();
-  document.getElementById('downloadBtn').onclick = downloadXML;
-  document.getElementById('downloadCoverBtn').onclick = downloadCoverArt;
+  document.getElementById('importBtn').addEventListener('click', function() {
+    xmlInput.click();
+  });
+  document.getElementById('downloadBtn').addEventListener('click', downloadXML);
+  document.getElementById('downloadCoverBtn').addEventListener('click', downloadCoverArt);
 
   function downloadCoverArt() {
     if (!extractedCoverBlob) return;
@@ -268,17 +270,43 @@
     const a = document.createElement('a');
     a.href = extractedCoverUrl;
     a.download = filename;
+    document.body.appendChild(a);
     a.click();
+    document.body.removeChild(a);
   }
 
-  xmlInput.onchange = (e) => {
+  xmlInput.addEventListener('change', function(e) {
     const file = e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (ev) => parseExistingXml(ev.target.result);
+    reader.onload = function(ev) {
+      parseExistingXml(ev.target.result);
+    };
     reader.readAsText(file);
     xmlInput.value = '';
-  };
+  });
+
+  function getFirstTagText(parent, tagName) {
+    const byTag = parent.getElementsByTagName(tagName);
+    if (byTag && byTag.length > 0) return byTag[0].textContent.trim();
+    const localName = tagName.indexOf(':') > -1 ? tagName.split(':')[1] : tagName;
+    const byLocal = parent.getElementsByTagNameNS('*', localName);
+    if (byLocal && byLocal.length > 0) return byLocal[0].textContent.trim();
+    return '';
+  }
+
+  function getFirstTagAttr(parent, tagName, attrName) {
+    const byTag = parent.getElementsByTagName(tagName);
+    if (byTag && byTag.length > 0 && byTag[0].hasAttribute(attrName)) {
+      return byTag[0].getAttribute(attrName);
+    }
+    const localName = tagName.indexOf(':') > -1 ? tagName.split(':')[1] : tagName;
+    const byLocal = parent.getElementsByTagNameNS('*', localName);
+    if (byLocal && byLocal.length > 0 && byLocal[0].hasAttribute(attrName)) {
+      return byLocal[0].getAttribute(attrName);
+    }
+    return '';
+  }
 
   function parseExistingXml(xmlText) {
     const parser = new DOMParser();
@@ -288,434 +316,495 @@
       return;
     }
 
-    const getTag = (parent, name) => {
-      const el = parent.getElementsByTagName(name)[0];
-      return el ? el.textContent.trim() : '';
-    };
-
     const channel = doc.querySelector('channel');
-    if (!channel) return;
+    if (!channel) {
+      alert('No RSS channel element found in this XML file.');
+      return;
+    }
 
-    const title = getTag(channel, 'title');
-    const link = getTag(channel, 'link');
-    const desc = getTag(channel, 'description');
-    const lang = getTag(channel, 'language');
-const author = getTag(channel, 'itunes:author');
-if (title) document.getElementById('podTitle').value = title;
-if (link) document.getElementById('baseUrl').value = link.endsWith('/') ? link : link + '/';
-if (desc) document.getElementById('podDesc').value = desc;
-if (lang) document.getElementById('podLang').value = lang;
-if (author) document.getElementById('podAuthor').value = author;
-const catEl = channel.getElementsByTagName('itunes:category')[0];
-if (catEl && catEl.getAttribute('text')) {
-const catSel = document.getElementById('podCategory');
-const catVal = catEl.getAttribute('text');
-for (let opt of catSel.options) {
-if (opt.value === catVal) catSel.value = catVal;
-}
-}
-const itunesImg = channel.getElementsByTagName('itunes:image')[0];
-if (itunesImg && itunesImg.getAttribute('href')) {
-const href = itunesImg.getAttribute('href');
-const parts = href.split('/');
-const imgName = parts[parts.length - 1];
-if (imgName) document.getElementById('coverImg').value = decodeURI(imgName);
-}
-const items = Array.from(channel.querySelectorAll('item'));
-if (items.length > 0) {
-const firstPub = getTag(items[0], 'pubDate');
-if (firstPub) {
-const parsedDate = new Date(firstPub);
-if (!isNaN(parsedDate)) {
-document.getElementById('startDate').value = parsedDate.toISOString().split('T')[0];
-}
-}
-episodes = items.map((item, idx) => {
-const enc = item.querySelector('enclosure');
-const url = enc ? enc.getAttribute('url') || '' : '';
-const size = enc ? parseInt(enc.getAttribute('length') || '0', 10) : 0;
-let fileName = 'episode-' + (idx + 1) + '.mp3';
-if (url) {
-const urlParts = url.split('/');
-fileName = decodeURI(urlParts[urlParts.length - 1]);
-if (idx === 0 && link && url.startsWith(link)) {
-const rel = url.slice(link.length);
-const lastSlash = rel.lastIndexOf('/');
-document.getElementById('mp3Folder').value = lastSlash >= 0 ? rel.slice(0, lastSlash + 1) : '';
-}
-}
-return {
-fileName: fileName,
-size: size,
-duration: getTag(item, 'itunes:duration'),
-title: getTag(item, 'title') || fileName,
-description: getTag(item, 'description'),
-id3Found: false,
-hasArt: false
-};
-});
-}
-render();
-}
-dropzone.onclick = () => fileInput.click();
-dropzone.ondragover = (e) => { e.preventDefault(); dropzone.classList.add('dragover'); };
-dropzone.ondragleave = () => dropzone.classList.remove('dragover');
-dropzone.ondrop = (e) => {
-e.preventDefault();
-dropzone.classList.remove('dragover');
-handleFiles(e.dataTransfer.files);
-};
-fileInput.onchange = (e) => handleFiles(e.target.files);
-function handleFiles(files) {
-const mp3s = Array.from(files).filter(f => f.name.toLowerCase().endsWith('.mp3'));
-mp3s.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-mp3s.forEach(file => {
-const cleanTitle = file.name.replace(/.mp3$/i, '').replace(/[_-]+/g, ' ').trim();
-const epObj = {
-fileName: file.name,
-size: file.size,
-duration: '',
-title: cleanTitle,
-description: 'Episode notes for ' + cleanTitle + '.',
-id3Found: false,
-hasArt: false
-};
-episodes.push(epObj);
-extractDuration(file, epObj);
-extractID3Tags(file, epObj);
-});
-render();
-}
-function decodeID3Text(bytes, encoding) {
-if (!bytes || bytes.length === 0) return '';
-try {
-if (encoding === 1 || encoding === 2) {
-const decoder = new TextDecoder(encoding === 1 ? 'utf-16' : 'utf-16be');
-return decoder.decode(bytes).replace(/\0/g, '').trim();
-} else if (encoding === 3) {
-return new TextDecoder('utf-8').decode(bytes).replace(/\0/g, '').trim();
-} else {
-return new TextDecoder('iso-8859-1').decode(bytes).replace(/\0/g, '').trim();
-}
-} catch (e) {
-return '';
-}
-}
-function extractID3Tags(file, epObj) {
-// Read up to 4 MB to capture high-resolution embedded APIC album artwork
-const headerSlice = file.slice(0, 4194304);
-const reader = new FileReader();
-reader.onload = (e) => {
-const buf = new Uint8Array(e.target.result);
-let foundTitle = '';
-let foundArtist = '';
-let foundComment = '';
-if (buf.length > 10 && buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) {
-const version = buf[3];
-const flags = buf[5];
-const tagSize = ((buf[6] & 0x7f) << 21) | ((buf[7] & 0x7f) << 14) | ((buf[8] & 0x7f) << 7) | (buf[9] & 0x7f);
-const limit = Math.min(buf.length, tagSize + 10);
-let pos = 10;
-if ((flags & 0x40) !== 0 && pos + 4 <= limit) {
-const extSize = (buf[pos] << 24) | (buf[pos + 1] << 16) | (buf[pos + 2] << 8) | buf[pos + 3];
-pos += extSize;
-}
-while (pos + 10 <= limit) {
-const frameId = String.fromCharCode(buf[pos], buf[pos + 1], buf[pos + 2], buf[pos + 3]);
-if (frameId === '\0\0\0\0') break;
-let frameSize = 0;
-if (version === 4) {
-frameSize = ((buf[pos + 4] & 0x7f) << 21) | ((buf[pos + 5] & 0x7f) << 14) | ((buf[pos + 6] & 0x7f) << 7) | (buf[pos + 7] & 0x7f);
-} else {
-frameSize = (buf[pos + 4] << 24) | (buf[pos + 5] << 16) | (buf[pos + 6] << 8) | buf[pos + 7];
-}
-if (frameSize <= 0 || pos + 10 + frameSize > limit) break;
-const payload = buf.slice(pos + 10, pos + 10 + frameSize);
-const encoding = payload[0];
-if (frameId === 'TIT2') {
-foundTitle = decodeID3Text(payload.slice(1), encoding);
-} else if (frameId === 'TPE1') {
-foundArtist = decodeID3Text(payload.slice(1), encoding);
-} else if (frameId === 'COMM' && payload.length > 4) {
-let textStart = 4;
-if (encoding === 1 || encoding === 2) {
-while (textStart + 1 < payload.length && !(payload[textStart] === 0 && payload[textStart + 1] === 0)) {
-textStart += 2;
-}
-textStart += 2;
-} else {
-while (textStart < payload.length && payload[textStart] !== 0) {
-textStart += 1;
-}
-textStart += 1;
-}
-if (textStart < payload.length) {
-foundComment = decodeID3Text(payload.slice(textStart), encoding);
-}
-} else if (frameId === 'APIC' && payload.length > 4) {
-let idx = 1;
-let mime = '';
-while (idx < payload.length && payload[idx] !== 0) {
-mime += String.fromCharCode(payload[idx]);
-idx++;
-}
-idx++; // skip null terminator after MIME type
-idx++; // skip picture type byte
-// skip description string (terminated by 0x00 or 0x00 0x00)
-if (encoding === 1 || encoding === 2) {
-while (idx + 1 < payload.length && !(payload[idx] === 0 && payload[idx + 1] === 0)) {
-idx += 2;
-}
-idx += 2;
-} else {
-while (idx < payload.length && payload[idx] !== 0) {
-idx += 1;
-}
-idx += 1;
-}
-if (idx < payload.length) {
-const imgBytes = payload.slice(idx);
-const cleanMime = mime.toLowerCase().includes('png') ? 'image/png' : 'image/jpeg';
-epObj.hasArt = true;
-if (!extractedCoverBlob) {
-extractedCoverBlob = new Blob([imgBytes], { type: cleanMime });
-extractedCoverUrl = URL.createObjectURL(extractedCoverBlob);
-const ext = cleanMime === 'image/png' ? 'png' : 'jpg';
-const coverInput = document.getElementById('coverImg');
-if (!coverInput.value || coverInput.value === 'cover.jpg') {
-coverInput.value = 'cover.' + ext;
-}
-const previewImg = document.getElementById('coverPreviewImg');
-previewImg.src = extractedCoverUrl;
-previewImg.onload = () => {
-document.getElementById('coverDimensions').textContent =
-previewImg.naturalWidth + ' x ' + previewImg.naturalHeight + ' px (' + cleanMime + ') — ready to download.';
-};
-document.getElementById('coverPreviewBox').style.display = 'flex';
-}
-}
-}
-pos += 10 + frameSize;
-}
-}
-if (foundTitle) {
-epObj.title = foundTitle;
-epObj.id3Found = true;
-}
-if (foundComment) {
-epObj.description = foundComment;
-epObj.id3Found = true;
-}
-const authorInput = document.getElementById('podAuthor');
-if (foundArtist && !authorInput.value.trim()) {
-authorInput.value = foundArtist;
-}
-if (!foundTitle && !foundComment && file.size > 128) {
-const tailSlice = file.slice(file.size - 128, file.size);
-const tailReader = new FileReader();
-tailReader.onload = (te) => {
-const tbuf = new Uint8Array(te.target.result);
-if (tbuf[0] === 0x54 && tbuf[1] === 0x41 && tbuf[2] === 0x47) {
-const v1Title = decodeID3Text(tbuf.slice(3, 33), 0);
-const v1Artist = decodeID3Text(tbuf.slice(33, 63), 0);
-const v1Comment = decodeID3Text(tbuf.slice(97, 125), 0);
-if (v1Title) { epObj.title = v1Title; epObj.id3Found = true; }
-if (v1Comment) { epObj.description = v1Comment; epObj.id3Found = true; }
-if (v1Artist && !authorInput.value.trim()) { authorInput.value = v1Artist; }
-render();
-}
-};
-tailReader.readAsArrayBuffer(tailSlice);
-} else {
-render();
-}
-};
-reader.readAsArrayBuffer(headerSlice);
-}
-function extractDuration(file, epObj) {
-const audio = document.createElement('audio');
-const url = URL.createObjectURL(file);
-audio.src = url;
-audio.onloadedmetadata = () => {
-if (isFinite(audio.duration)) {
-const totalSec = Math.floor(audio.duration);
-const h = Math.floor(totalSec / 3600);
-const m = Math.floor((totalSec % 3600) / 60);
-const s = totalSec % 60;
-epObj.duration = h > 0
-? h + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0')
-: m + ':' + String(s).padStart(2, '0');
-render();
-}
-URL.revokeObjectURL(url);
-};
-}
-function move(index, dir) {
-const target = index + dir;
-if (target < 0 || target >= episodes.length) return;
-const temp = episodes[index];
-episodes[index] = episodes[target];
-episodes[target] = temp;
-render();
-}
-function removeEp(index) {
-episodes.splice(index, 1);
-render();
-}
-function render() {
-const list = document.getElementById('episodeList');
-const bar = document.getElementById('exportBar');
-list.innerHTML = '';
-if (episodes.length === 0) {
-bar.style.display = 'none';
-return;
-}
-bar.style.display = 'flex';
-document.getElementById('countLabel').textContent = episodes.length + ' episode(s) ready to export';
-episodes.forEach((ep, i) => {
-const card = document.createElement('div');
-card.className = 'item-card';
-const controls = document.createElement('div');
-controls.className = 'controls';
-const upBtn = document.createElement('button');
-upBtn.textContent = '▲';
-upBtn.title = 'Move Up';
-upBtn.onclick = () => move(i, -1);
-const downBtn = document.createElement('button');
-downBtn.textContent = '▼';
-downBtn.title = 'Move Down';
-downBtn.onclick = () => move(i, 1);
-const delBtn = document.createElement('button');
-delBtn.textContent = '✕';
-delBtn.className = 'del';
-delBtn.title = 'Remove';
-delBtn.onclick = () => removeEp(i);
-controls.append(upBtn, downBtn, delBtn);
-const fields = document.createElement('div');
-fields.className = 'item-fields';
-const row2 = document.createElement('div');
-row2.className = 'row-2';
-const titleWrap = document.createElement('div');
-const titleLbl = document.createElement('label');
-titleLbl.textContent = 'Episode ' + (i + 1) + ' Title';
-const titleInp = document.createElement('input');
-titleInp.type = 'text';
-titleInp.value = ep.title;
-titleInp.oninput = (e) => { ep.title = e.target.value; };
-titleWrap.append(titleLbl, titleInp);
-const fileWrap = document.createElement('div');
-const fileLbl = document.createElement('label');
-fileLbl.textContent = 'Filename on GitHub';
-const fileInp = document.createElement('input');
-fileInp.type = 'text';
-fileInp.value = ep.fileName;
-fileInp.oninput = (e) => { ep.fileName = e.target.value; };
-fileWrap.append(fileLbl, fileInp);
-row2.append(titleWrap, fileWrap);
-const descWrap = document.createElement('div');
-const descLbl = document.createElement('label');
-descLbl.textContent = 'Episode Description';
-const descTxt = document.createElement('textarea');
-descTxt.value = ep.description;
-descTxt.oninput = (e) => { ep.description = e.target.value; };
-descWrap.append(descLbl, descTxt);
-const meta = document.createElement('div');
-meta.className = 'meta';
-const mbSize = (ep.size / 1048576).toFixed(2);
-const infoSpan = document.createElement('span');
-infoSpan.textContent = 'File Size: ' + ep.size.toLocaleString() + ' bytes (' + mbSize + ' MB)' +
-(ep.duration ? '  |  Duration: ' + ep.duration : '');
-meta.appendChild(infoSpan);
-if (ep.id3Found) {
-const badge = document.createElement('span');
-badge.className = 'badge';
-badge.textContent = 'ID3 Tags Loaded';
-meta.appendChild(badge);
-}
-if (ep.hasArt) {
-const artBadge = document.createElement('span');
-artBadge.className = 'badge';
-artBadge.textContent = 'Cover Art Found';
-meta.appendChild(artBadge);
-}
-fields.append(row2, descWrap, meta);
-card.append(controls, fields);
-list.appendChild(card);
-});
-}
-function escapeXml(str) {
-return String(str)
-.replace(/&/g, '&')
-.replace(/</g, '<')
-.replace(/>/g, '>')
-.replace(/"/g, '"')
-.replace(/'/g, ''');
-}
-function downloadXML() {
-let base = document.getElementById('baseUrl').value.trim();
-if (!base) {
-alert('Please enter your GitHub Pages Base URL before downloading.');
-document.getElementById('baseUrl').focus();
-return;
-}
-if (!base.endsWith('/')) base += '/';
-let folder = document.getElementById('mp3Folder').value.trim();
-if (folder && !folder.endsWith('/')) folder += '/';
-const title = escapeXml(document.getElementById('podTitle').value.trim() || 'My Podcast');
-const author = escapeXml(document.getElementById('podAuthor').value.trim() || 'Podcast Host');
-const desc = escapeXml(document.getElementById('podDesc').value.trim() || 'Hosted on GitHub Pages.');
-const lang = escapeXml(document.getElementById('podLang').value.trim() || 'en-us');
-const category = escapeXml(document.getElementById('podCategory').value);
-const coverFile = document.getElementById('coverImg').value.trim() || 'cover.jpg';
-const cover = escapeXml(base + encodeURI(coverFile));
-const startVal = document.getElementById('startDate').value;
-const baseDate = startVal ? new Date(startVal + 'T12:00:00Z') : new Date();
-const openTag = String.fromCharCode(60);
-const closeTag = String.fromCharCode(62);
-const itemsXml = episodes.map((ep, idx) => {
-const pubDate = new Date(baseDate.getTime() + idx * 86400000).toUTCString();
-const fileUrl = escapeXml(base + folder + encodeURI(ep.fileName));
-const lines = [
-'    ' + openTag + 'item' + closeTag,
-'      ' + openTag + 'title' + closeTag + escapeXml(ep.title) + openTag + '/title' + closeTag,
-'      ' + openTag + 'itunes:author' + closeTag + author + openTag + '/itunes:author' + closeTag,
-'      ' + openTag + 'enclosure url="' + fileUrl + '" length="' + ep.size + '" type="audio/mpeg" /' + closeTag,
-'      ' + openTag + 'guid' + closeTag + fileUrl + openTag + '/guid' + closeTag,
-'      ' + openTag + 'pubDate' + closeTag + pubDate + openTag + '/pubDate' + closeTag,
-'      ' + openTag + 'description' + closeTag + escapeXml(ep.description) + openTag + '/description' + closeTag
-];
-if (ep.duration) {
-lines.push('      ' + openTag + 'itunes:duration' + closeTag + ep.duration + openTag + '/itunes:duration' + closeTag);
-}
-lines.push('    ' + openTag + '/item' + closeTag);
-return lines.join('\n');
-}).join('\n\n');
-const xmlLines = [
-openTag + '?xml version="1.0" encoding="UTF-8"?' + closeTag,
-openTag + 'rss version="2.0" xmlns:itunes="itunes.com"' + closeTag,
-'  ' + openTag + 'channel' + closeTag,
-'    ' + openTag + 'title' + closeTag + title + openTag + '/title' + closeTag,
-'    ' + openTag + 'link' + closeTag + escapeXml(base) + openTag + '/link' + closeTag,
-'    ' + openTag + 'description' + closeTag + desc + openTag + '/description' + closeTag,
-'    ' + openTag + 'language' + closeTag + lang + openTag + '/language' + closeTag,
-'    ' + openTag + 'itunes:author' + closeTag + author + openTag + '/itunes:author' + closeTag,
-'    ' + openTag + 'itunes:explicit' + closeTag + 'false' + openTag + '/itunes:explicit' + closeTag,
-'    ' + openTag + 'itunes:category text="' + category + '" /' + closeTag,
-'    ' + openTag + 'itunes:image href="' + cover + '" /' + closeTag,
-'    ' + openTag + 'image' + closeTag,
-'      ' + openTag + 'url' + closeTag + cover + openTag + '/url' + closeTag,
-'      ' + openTag + 'title' + closeTag + title + openTag + '/title' + closeTag,
-'      ' + openTag + 'link' + closeTag + escapeXml(base) + openTag + '/link' + closeTag,
-'    ' + openTag + '/image' + closeTag,
-'',
-itemsXml,
-'  ' + openTag + '/channel' + closeTag,
-openTag + '/rss' + closeTag
-];
-const blob = new Blob([xmlLines.join('\n')], { type: 'application/xml' });
-const a = document.createElement('a');
-a.href = URL.createObjectURL(blob);
-a.download = 'feed.xml';
-a.click();
-}
+    const title = getFirstTagText(channel, 'title');
+    const link = getFirstTagText(channel, 'link');
+    const desc = getFirstTagText(channel, 'description');
+    const lang = getFirstTagText(channel, 'language');
+    const author = getFirstTagText(channel, 'itunes:author');
+
+    if (title) document.getElementById('podTitle').value = title;
+    if (link) document.getElementById('baseUrl').value = link.endsWith('/') ? link : link + '/';
+    if (desc) document.getElementById('podDesc').value = desc;
+    if (lang) document.getElementById('podLang').value = lang;
+    if (author) document.getElementById('podAuthor').value = author;
+
+    const catVal = getFirstTagAttr(channel, 'itunes:category', 'text');
+    if (catVal) {
+      const catSel = document.getElementById('podCategory');
+      for (let i = 0; i < catSel.options.length; i++) {
+        if (catSel.options[i].value === catVal) {
+          catSel.value = catVal;
+        }
+      }
+    }
+
+    const href = getFirstTagAttr(channel, 'itunes:image', 'href') || getFirstTagText(channel, 'url');
+    if (href) {
+      const parts = href.split('/');
+      const imgName = parts[parts.length - 1];
+      if (imgName) document.getElementById('coverImg').value = decodeURI(imgName);
+    }
+
+    const items = Array.from(channel.querySelectorAll('item'));
+    if (items.length > 0) {
+      const firstPub = getFirstTagText(items[0], 'pubDate');
+      if (firstPub) {
+        const parsedDate = new Date(firstPub);
+        if (!isNaN(parsedDate.getTime())) {
+          document.getElementById('startDate').value = parsedDate.toISOString().split('T')[0];
+        }
+      }
+
+      const normalizedBase = link ? (link.endsWith('/') ? link : link + '/') : '';
+
+      episodes = items.map(function(item, idx) {
+        const enc = item.querySelector('enclosure');
+        const url = enc ? (enc.getAttribute('url') || '') : '';
+        const size = enc ? parseInt(enc.getAttribute('length') || '0', 10) : 0;
+        let fileName = 'episode-' + (idx + 1) + '.mp3';
+
+        if (url) {
+          const urlParts = url.split('/');
+          fileName = decodeURI(urlParts[urlParts.length - 1]);
+          if (idx === 0 && normalizedBase && url.startsWith(normalizedBase)) {
+            const rel = url.slice(normalizedBase.length);
+            const lastSlash = rel.lastIndexOf('/');
+            document.getElementById('mp3Folder').value = lastSlash >= 0 ? rel.slice(0, lastSlash + 1) : '';
+          }
+        }
+
+        return {
+          fileName: fileName,
+          size: size,
+          duration: getFirstTagText(item, 'itunes:duration'),
+          title: getFirstTagText(item, 'title') || fileName,
+          description: getFirstTagText(item, 'description'),
+          id3Found: false,
+          hasArt: false
+        };
+      });
+    }
+    render();
+  }
+
+  dropzone.addEventListener('click', function() { fileInput.click(); });
+  dropzone.addEventListener('dragover', function(e) { e.preventDefault(); dropzone.classList.add('dragover'); });
+  dropzone.addEventListener('dragleave', function() { dropzone.classList.remove('dragover'); });
+  dropzone.addEventListener('drop', function(e) {
+    e.preventDefault();
+    dropzone.classList.remove('dragover');
+    handleFiles(e.dataTransfer.files);
+  });
+  fileInput.addEventListener('change', function(e) {
+    handleFiles(e.target.files);
+    fileInput.value = '';
+  });
+
+  function handleFiles(files) {
+    const mp3s = Array.from(files).filter(function(f) {
+      return f.name.toLowerCase().endsWith('.mp3');
+    });
+    mp3s.sort(function(a, b) {
+      return a.name.localeCompare(b.name, undefined, { numeric: true });
+    });
+
+    mp3s.forEach(function(file) {
+      const cleanTitle = file.name.replace(/\.mp3$/i, '').replace(/[_-]+/g, ' ').trim();
+      const epObj = {
+        fileName: file.name,
+        size: file.size,
+        duration: '',
+        title: cleanTitle,
+        description: 'Episode notes for ' + cleanTitle + '.',
+        id3Found: false,
+        hasArt: false
+      };
+      episodes.push(epObj);
+      extractDuration(file, epObj);
+      extractID3Tags(file, epObj);
+    });
+    render();
+  }
+
+  function decodeID3Text(bytes, encoding) {
+    if (!bytes || bytes.length === 0) return '';
+    try {
+      let encName = 'iso-8859-1';
+      if (encoding === 1) encName = 'utf-16';
+      else if (encoding === 2) encName = 'utf-16be';
+      else if (encoding === 3) encName = 'utf-8';
+      return new TextDecoder(encName).decode(bytes).replace(/\0/g, '').trim();
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function extractID3Tags(file, epObj) {
+    const headerSlice = file.slice(0, 4194304);
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      const buf = new Uint8Array(e.target.result);
+      let foundTitle = '';
+      let foundArtist = '';
+      let foundComment = '';
+
+      if (buf.length > 10 && buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) {
+        const version = buf[3];
+        const flags = buf[5];
+        const tagSize = ((buf[6] & 0x7f) << 21) | ((buf[7] & 0x7f) << 14) | ((buf[8] & 0x7f) << 7) | (buf[9] & 0x7f);
+        const limit = Math.min(buf.length, tagSize + 10);
+        let pos = 10;
+
+        if ((flags & 0x40) !== 0 && pos + 4 <= limit) {
+          const extSize = (buf[pos] << 24) | (buf[pos + 1] << 16) | (buf[pos + 2] << 8) | buf[pos + 3];
+          pos += extSize;
+        }
+
+        while (pos + 10 <= limit) {
+          const frameId = String.fromCharCode(buf[pos], buf[pos + 1], buf[pos + 2], buf[pos + 3]);
+          if (frameId === '\0\0\0\0') break;
+
+          let frameSize = 0;
+          if (version === 4) {
+            frameSize = ((buf[pos + 4] & 0x7f) << 21) | ((buf[pos + 5] & 0x7f) << 14) | ((buf[pos + 6] & 0x7f) << 7) | (buf[pos + 7] & 0x7f);
+          } else {
+            frameSize = (buf[pos + 4] << 24) | (buf[pos + 5] << 16) | (buf[pos + 6] << 8) | buf[pos + 7];
+          }
+
+          if (frameSize <= 0 || pos + 10 + frameSize > limit) break;
+          const payload = buf.slice(pos + 10, pos + 10 + frameSize);
+          const encoding = payload[0];
+
+          if (frameId === 'TIT2') {
+            foundTitle = decodeID3Text(payload.slice(1), encoding);
+          } else if (frameId === 'TPE1') {
+            foundArtist = decodeID3Text(payload.slice(1), encoding);
+          } else if (frameId === 'COMM' && payload.length > 4) {
+            let textStart = 4;
+            if (encoding === 1 || encoding === 2) {
+              while (textStart + 1 < payload.length && !(payload[textStart] === 0 && payload[textStart + 1] === 0)) {
+                textStart += 2;
+              }
+              textStart += 2;
+            } else {
+              while (textStart < payload.length && payload[textStart] !== 0) {
+                textStart += 1;
+              }
+              textStart += 1;
+            }
+            if (textStart < payload.length) {
+              foundComment = decodeID3Text(payload.slice(textStart), encoding);
+            }
+          } else if (frameId === 'APIC' && payload.length > 4) {
+            let idx = 1;
+            let mime = '';
+            while (idx < payload.length && payload[idx] !== 0) {
+              mime += String.fromCharCode(payload[idx]);
+              idx++;
+            }
+            idx += 2;
+
+            if (encoding === 1 || encoding === 2) {
+              while (idx + 1 < payload.length && !(payload[idx] === 0 && payload[idx + 1] === 0)) {
+                idx += 2;
+              }
+              idx += 2;
+            } else {
+              while (idx < payload.length && payload[idx] !== 0) {
+                idx += 1;
+              }
+              idx += 1;
+            }
+
+            if (idx < payload.length) {
+              const imgBytes = payload.slice(idx);
+              const cleanMime = mime.toLowerCase().indexOf('png') > -1 ? 'image/png' : 'image/jpeg';
+              epObj.hasArt = true;
+
+              if (!extractedCoverBlob) {
+                extractedCoverBlob = new Blob([imgBytes], { type: cleanMime });
+                extractedCoverUrl = URL.createObjectURL(extractedCoverBlob);
+
+                const ext = cleanMime === 'image/png' ? 'png' : 'jpg';
+                const coverInput = document.getElementById('coverImg');
+                if (!coverInput.value || coverInput.value === 'cover.jpg') {
+                  coverInput.value = 'cover.' + ext;
+                }
+
+                const previewImg = document.getElementById('coverPreviewImg');
+                previewImg.src = extractedCoverUrl;
+                previewImg.onload = function() {
+                  document.getElementById('coverDimensions').textContent =
+                    previewImg.naturalWidth + ' x ' + previewImg.naturalHeight + ' px (' + cleanMime + ') - ready to download.';
+                };
+                document.getElementById('coverPreviewBox').style.display = 'flex';
+              }
+            }
+          }
+          pos += 10 + frameSize;
+        }
+      }
+
+      if (foundTitle) {
+        epObj.title = foundTitle;
+        epObj.id3Found = true;
+      }
+      if (foundComment) {
+        epObj.description = foundComment;
+        epObj.id3Found = true;
+      }
+      const authorInput = document.getElementById('podAuthor');
+      if (foundArtist && !authorInput.value.trim()) {
+        authorInput.value = foundArtist;
+      }
+
+      if (!foundTitle && !foundComment && file.size > 128) {
+        const tailSlice = file.slice(file.size - 128, file.size);
+        const tailReader = new FileReader();
+        tailReader.onload = function(te) {
+          const tbuf = new Uint8Array(te.target.result);
+          if (tbuf[0] === 0x54 && tbuf[1] === 0x41 && tbuf[2] === 0x47) {
+            const v1Title = decodeID3Text(tbuf.slice(3, 33), 0);
+            const v1Artist = decodeID3Text(tbuf.slice(33, 63), 0);
+            const v1Comment = decodeID3Text(tbuf.slice(97, 125), 0);
+            if (v1Title) { epObj.title = v1Title; epObj.id3Found = true; }
+            if (v1Comment) { epObj.description = v1Comment; epObj.id3Found = true; }
+            if (v1Artist && !authorInput.value.trim()) { authorInput.value = v1Artist; }
+            render();
+          }
+        };
+        tailReader.readAsArrayBuffer(tailSlice);
+      } else {
+        render();
+      }
+    };
+    reader.readAsArrayBuffer(headerSlice);
+  }
+
+  function extractDuration(file, epObj) {
+    const audio = document.createElement('audio');
+    const url = URL.createObjectURL(file);
+    audio.src = url;
+    audio.onloadedmetadata = function() {
+      if (isFinite(audio.duration)) {
+        const totalSec = Math.floor(audio.duration);
+        const h = Math.floor(totalSec / 3600);
+        const m = Math.floor((totalSec % 3600) / 60);
+        const s = totalSec % 60;
+        epObj.duration = h > 0
+          ? h + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0')
+          : m + ':' + String(s).padStart(2, '0');
+        render();
+      }
+      URL.revokeObjectURL(url);
+    };
+  }
+
+  function move(index, dir) {
+    const target = index + dir;
+    if (target < 0 || target >= episodes.length) return;
+    const temp = episodes[index];
+    episodes[index] = episodes[target];
+    episodes[target] = temp;
+    render();
+  }
+
+  function removeEp(index) {
+    episodes.splice(index, 1);
+    render();
+  }
+
+  function render() {
+    const list = document.getElementById('episodeList');
+    const bar = document.getElementById('exportBar');
+    list.innerHTML = '';
+
+    if (episodes.length === 0) {
+      bar.style.display = 'none';
+      return;
+    }
+    bar.style.display = 'flex';
+    document.getElementById('countLabel').textContent = episodes.length + ' episode(s) ready to export';
+
+    episodes.forEach(function(ep, i) {
+      const card = document.createElement('div');
+      card.className = 'item-card';
+
+      const controls = document.createElement('div');
+      controls.className = 'controls';
+
+      const upBtn = document.createElement('button');
+      upBtn.type = 'button';
+      upBtn.textContent = '\u25B2';
+      upBtn.title = 'Move Up';
+      upBtn.addEventListener('click', function() { move(i, -1); });
+
+      const downBtn = document.createElement('button');
+      downBtn.type = 'button';
+      downBtn.textContent = '\u25BC';
+      downBtn.title = 'Move Down';
+      downBtn.addEventListener('click', function() { move(i, 1); });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.textContent = '\u2715';
+      delBtn.className = 'del';
+      delBtn.title = 'Remove';
+      delBtn.addEventListener('click', function() { removeEp(i); });
+
+      controls.append(upBtn, downBtn, delBtn);
+
+      const fields = document.createElement('div');
+      fields.className = 'item-fields';
+
+      const row2 = document.createElement('div');
+      row2.className = 'row-2';
+
+      const titleWrap = document.createElement('div');
+      const titleLbl = document.createElement('label');
+      titleLbl.textContent = 'Episode ' + (i + 1) + ' Title';
+      const titleInp = document.createElement('input');
+      titleInp.type = 'text';
+      titleInp.value = ep.title;
+      titleInp.addEventListener('input', function(e) { ep.title = e.target.value; });
+      titleWrap.append(titleLbl, titleInp);
+
+      const fileWrap = document.createElement('div');
+      const fileLbl = document.createElement('label');
+      fileLbl.textContent = 'Filename on GitHub';
+      const fileInp = document.createElement('input');
+      fileInp.type = 'text';
+      fileInp.value = ep.fileName;
+      fileInp.addEventListener('input', function(e) { ep.fileName = e.target.value; });
+      fileWrap.append(fileLbl, fileInp);
+
+      row2.append(titleWrap, fileWrap);
+
+      const descWrap = document.createElement('div');
+      const descLbl = document.createElement('label');
+      descLbl.textContent = 'Episode Description';
+      const descTxt = document.createElement('textarea');
+      descTxt.value = ep.description;
+      descTxt.addEventListener('input', function(e) { ep.description = e.target.value; });
+      descWrap.append(descLbl, descTxt);
+
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const mbSize = (ep.size / 1048576).toFixed(2);
+      const infoSpan = document.createElement('span');
+      infoSpan.textContent = 'File Size: ' + ep.size.toLocaleString() + ' bytes (' + mbSize + ' MB)' +
+        (ep.duration ? '  |  Duration: ' + ep.duration : '');
+      meta.appendChild(infoSpan);
+
+      if (ep.id3Found) {
+        const badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = 'ID3 Tags Loaded';
+        meta.appendChild(badge);
+      }
+
+      if (ep.hasArt) {
+        const artBadge = document.createElement('span');
+        artBadge.className = 'badge';
+        artBadge.textContent = 'Cover Art Found';
+        meta.appendChild(artBadge);
+      }
+
+      fields.append(row2, descWrap, meta);
+      card.append(controls, fields);
+      list.appendChild(card);
+    });
+  }
+
+  function escapeXml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+  }
+
+  function downloadXML() {
+    let base = document.getElementById('baseUrl').value.trim();
+    if (!base) {
+      alert('Please enter your GitHub Pages Base URL before downloading.');
+      document.getElementById('baseUrl').focus();
+      return;
+    }
+    if (!base.endsWith('/')) base += '/';
+
+    let folder = document.getElementById('mp3Folder').value.trim();
+    if (folder && !folder.endsWith('/')) folder += '/';
+
+    const title = escapeXml(document.getElementById('podTitle').value.trim() || 'My Podcast');
+    const author = escapeXml(document.getElementById('podAuthor').value.trim() || 'Podcast Host');
+    const desc = escapeXml(document.getElementById('podDesc').value.trim() || 'Hosted on GitHub Pages.');
+    const lang = escapeXml(document.getElementById('podLang').value.trim() || 'en-us');
+    const category = escapeXml(document.getElementById('podCategory').value);
+    const coverFile = document.getElementById('coverImg').value.trim() || 'cover.jpg';
+    const cover = escapeXml(base + encodeURI(coverFile));
+
+    const startVal = document.getElementById('startDate').value;
+    const baseDate = startVal ? new Date(startVal + 'T12:00:00Z') : new Date();
+
+    const itemsXml = episodes.map(function(ep, idx) {
+      const pubDate = new Date(baseDate.getTime() + idx * 86400000).toUTCString();
+      const fileUrl = escapeXml(base + folder + encodeURI(ep.fileName));
+      const lines = [
+        '    <item>',
+        '      <title>' + escapeXml(ep.title) + '</title>',
+        '      <itunes:author>' + author + '</itunes:author>',
+        '      <enclosure url="' + fileUrl + '" length="' + ep.size + '" type="audio/mpeg" />',
+        '      <guid>' + fileUrl + '</guid>',
+        '      <pubDate>' + pubDate + '</pubDate>',
+        '      <description>' + escapeXml(ep.description) + '</description>'
+      ];
+      if (ep.duration) {
+        lines.push('      <itunes:duration>' + ep.duration + '</itunes:duration>');
+      }
+      lines.push('    </item>');
+      return lines.join('\n');
+    }).join('\n\n');
+
+    const xmlLines = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">',
+      '  <channel>',
+      '    <title>' + title + '</title>',
+      '    <link>' + escapeXml(base) + '</link>',
+      '    <description>' + desc + '</description>',
+      '    <language>' + lang + '</language>',
+      '    <itunes:author>' + author + '</itunes:author>',
+      '    <itunes:explicit>false</itunes:explicit>',
+      '    <itunes:category text="' + category + '" />',
+      '    <itunes:image href="' + cover + '" />',
+      '    <image>',
+      '      <url>' + cover + '</url>',
+      '      <title>' + title + '</title>',
+      '      <link>' + escapeXml(base) + '</link>',
+      '    </image>',
+      '',
+      itemsXml,
+      '  </channel>',
+      '</rss>'
+    ];
+
+    const blob = new Blob([xmlLines.join('\n')], { type: 'application/xml' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'feed.xml';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+</script>
+</body>
+</html>
 </main><script>document.addEventListener("click",function(e){var d=document.querySelector(".nv-m[open]");if(d&&!d.contains(e.target))d.open=false});document.addEventListener("keydown",function(e){if(e.key==="Escape"){var d=document.querySelector(".nv-m[open]");if(d){d.open=false;d.querySelector("summary").focus()}}});</script></body></html>
