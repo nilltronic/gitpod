@@ -461,7 +461,7 @@
       if (encoding === 1) encName = 'utf-16';
       else if (encoding === 2) encName = 'utf-16be';
       else if (encoding === 3) encName = 'utf-8';
-      return new TextDecoder(encName).decode(bytes).replace(/ /g, '').trim();
+      return new TextDecoder(encName).decode(bytes).replace(/\0/g, '').trim();
     } catch (e) {
       return '';
     }
@@ -490,7 +490,7 @@
 
         while (pos + 10 <= limit) {
           const frameId = String.fromCharCode(buf[pos], buf[pos + 1], buf[pos + 2], buf[pos + 3]);
-          if (frameId === '    ') break;
+          if (frameId === '\0\0\0\0') break;
 
           let frameSize = 0;
           if (version === 4) {
@@ -663,19 +663,19 @@
 
       const upBtn = document.createElement('button');
       upBtn.type = 'button';
-      upBtn.textContent = '▲';
+      upBtn.textContent = '\u25B2';
       upBtn.title = 'Move Up';
       upBtn.addEventListener('click', function() { move(i, -1); });
 
       const downBtn = document.createElement('button');
       downBtn.type = 'button';
-      downBtn.textContent = '▼';
+      downBtn.textContent = '\u25BC';
       downBtn.title = 'Move Down';
       downBtn.addEventListener('click', function() { move(i, 1); });
 
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
-      delBtn.textContent = '✕';
+      delBtn.textContent = '\u2715';
       delBtn.className = 'del';
       delBtn.title = 'Remove';
       delBtn.addEventListener('click', function() { removeEp(i); });
@@ -797,11 +797,8 @@
       }
       lines.push('      <itunes:explicit>false</itunes:explicit>');
       lines.push('    </item>');
-      return lines.join('
-');
-    }).join('
-
-');
+      return lines.join('\n');
+    }).join('\n\n');
 
     const xmlLines = [
       '<?xml version="1.0" encoding="UTF-8"?>',
@@ -828,8 +825,7 @@
       '</rss>'
     ];
 
-    const blob = new Blob([xmlLines.join('
-')], { type: 'application/xml' });
+    const blob = new Blob([xmlLines.join('\n')], { type: 'application/xml' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = feedFile;
