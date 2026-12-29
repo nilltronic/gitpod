@@ -138,7 +138,7 @@
 <header>
   <div>
     <h1>GitHub Podcast RSS Feed Generator</h1>
-    <p class="subtitle">Drop MP3s to calculate sizes and build a valid <code>feed.xml</code>, or import an existing feed to append episodes.</p>
+    <p class="subtitle">Drop MP3s to calculate sizes and build a PSP-1 compliant <code>feed.xml</code>, or import an existing feed to append episodes.</p>
   </div>
   <div>
     <button type="button" class="btn-secondary" id="importBtn">Load Existing feed.xml</button>
@@ -164,6 +164,10 @@
     <div>
       <label>MP3 Folder Path <span class="hint">(leave blank if in root)</span></label>
       <input type="text" id="mp3Folder" value="mp3s/" placeholder="e.g., mp3s/ or audio/">
+    </div>
+    <div>
+      <label>Feed Filename <span class="hint">(for atom:link self-reference)</span></label>
+      <input type="text" id="feedFilename" value="feed.xml" placeholder="feed.xml">
     </div>
     <div>
       <label>Cover Art Filename <span class="hint">(1400x1400 to 3000x3000 JPG/PNG)</span></label>
@@ -193,6 +197,13 @@
     <div>
       <label>Starting Publish Date <span class="hint">(+1 day per episode)</span></label>
       <input type="date" id="startDate">
+    </div>
+    <div>
+      <label>Podcast Locked <span class="hint">(PSP-1 import control)</span></label>
+      <select id="podcastLocked">
+        <option value="no" selected>No (allow directory imports)</option>
+        <option value="yes">Yes (lock feed)</option>
+      </select>
     </div>
   </div>
   <div style="margin-top: 1rem;">
@@ -278,12 +289,23 @@
     const desc = getFirstTagText(channel, 'description');
     const lang = getFirstTagText(channel, 'language');
     const author = getFirstTagText(channel, 'itunes:author');
+    const locked = getFirstTagText(channel, 'podcast:locked');
 
     if (title) document.getElementById('podTitle').value = title;
     if (link) document.getElementById('baseUrl').value = link.endsWith('/') ? link : link + '/';
     if (desc) document.getElementById('podDesc').value = desc;
     if (lang) document.getElementById('podLang').value = lang;
     if (author) document.getElementById('podAuthor').value = author;
+    if (locked === 'yes' || locked === 'no') {
+      document.getElementById('podcastLocked').value = locked;
+    }
+
+    const atomHref = getFirstTagAttr(channel, 'atom:link', 'href');
+    if (atomHref) {
+      const atomParts = atomHref.split('/');
+      const fName = atomParts[atomParts.length - 1];
+      if (fName) document.getElementById('feedFilename').value = decodeURI(fName);
+    }
 
     const catVal = getFirstTagAttr(channel, 'itunes:category', 'text');
     if (catVal) {
@@ -432,19 +454,19 @@
 
       const upBtn = document.createElement('button');
       upBtn.type = 'button';
-      upBtn.textContent = '\u25B2';
+      upBtn.textContent = '▲';
       upBtn.title = 'Move Up';
       upBtn.addEventListener('click', function() { move(i, -1); });
 
       const downBtn = document.createElement('button');
       downBtn.type = 'button';
-      downBtn.textContent = '\u25BC';
+      downBtn.textContent = '▼';
       downBtn.title = 'Move Down';
       downBtn.addEventListener('click', function() { move(i, 1); });
 
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
-      delBtn.textContent = '\u2715';
+      delBtn.textContent = '✕';
       delBtn.className = 'del';
       delBtn.title = 'Remove';
       delBtn.addEventListener('click', function() { removeEp(i); });
@@ -520,11 +542,15 @@
     let folder = document.getElementById('mp3Folder').value.trim();
     if (folder && !folder.endsWith('/')) folder += '/';
 
+    const feedFile = (document.getElementById('feedFilename').value.trim() || 'feed.xml').replace(/^\/+/, '');
+    const selfUrl = escapeXml(base + encodeURI(feedFile));
+
     const title = escapeXml(document.getElementById('podTitle').value.trim() || 'My Podcast');
     const author = escapeXml(document.getElementById('podAuthor').value.trim() || 'Podcast Host');
     const desc = escapeXml(document.getElementById('podDesc').value.trim() || 'Hosted on GitHub Pages.');
     const lang = escapeXml(document.getElementById('podLang').value.trim() || 'en-us');
     const category = escapeXml(document.getElementById('podCategory').value);
+    const locked = escapeXml(document.getElementById('podcastLocked').value || 'no');
     const coverFile = document.getElementById('coverImg').value.trim() || 'cover.jpg';
     const cover = escapeXml(base + encodeURI(coverFile));
 
@@ -539,29 +565,35 @@
         '      <title>' + escapeXml(ep.title) + '</title>',
         '      <itunes:author>' + author + '</itunes:author>',
         '      <enclosure url="' + fileUrl + '" length="' + ep.size + '" type="audio/mpeg" />',
-        '      <guid>' + fileUrl + '</guid>',
+        '      <guid isPermaLink="true">' + fileUrl + '</guid>',
         '      <pubDate>' + pubDate + '</pubDate>',
         '      <description>' + escapeXml(ep.description) + '</description>'
       ];
       if (ep.duration) {
         lines.push('      <itunes:duration>' + ep.duration + '</itunes:duration>');
       }
+      lines.push('      <itunes:explicit>false</itunes:explicit>');
       lines.push('    </item>');
-      return lines.join('\n');
-    }).join('\n\n');
+      return lines.join('
+');
+    }).join('
+
+');
 
     const xmlLines = [
       '<?xml version="1.0" encoding="UTF-8"?>',
-      '<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtd/podcast-1.0.dtd">',
+      '<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:podcast="https://podcastindex.org/namespace/1.0" xmlns:atom="http://www.w3.org/2005/Atom">',
       '  <channel>',
       '    <title>' + title + '</title>',
       '    <link>' + escapeXml(base) + '</link>',
+      '    <atom:link href="' + selfUrl + '" rel="self" type="application/rss+xml" />',
       '    <description>' + desc + '</description>',
       '    <language>' + lang + '</language>',
       '    <itunes:author>' + author + '</itunes:author>',
       '    <itunes:explicit>false</itunes:explicit>',
       '    <itunes:category text="' + category + '" />',
       '    <itunes:image href="' + cover + '" />',
+      '    <podcast:locked>' + locked + '</podcast:locked>',
       '    <image>',
       '      <url>' + cover + '</url>',
       '      <title>' + title + '</title>',
@@ -573,10 +605,11 @@
       '</rss>'
     ];
 
-    const blob = new Blob([xmlLines.join('\n')], { type: 'application/xml' });
+    const blob = new Blob([xmlLines.join('
+')], { type: 'application/xml' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'feed.xml';
+    a.download = feedFile;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
